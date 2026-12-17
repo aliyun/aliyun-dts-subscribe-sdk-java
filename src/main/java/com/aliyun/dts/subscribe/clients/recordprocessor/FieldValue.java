@@ -1,8 +1,9 @@
 package com.aliyun.dts.subscribe.clients.recordprocessor;
 
-import org.apache.commons.lang3.StringUtils;
+import com.aliyun.dts.subscribe.clients.common.JDKCharsetMapper;
 
 import java.io.UnsupportedEncodingException;
+import java.nio.charset.StandardCharsets;
 
 public class FieldValue  {
     private String encoding;
@@ -28,12 +29,11 @@ public class FieldValue  {
         if (encoding==null) {
             return super.toString();
         }
+        if (JDKCharsetMapper.isMySqlUtf8Alias(encoding)) {
+            return new String(getValue(), StandardCharsets.UTF_8);
+        }
         try {
-            if(StringUtils.equals("utf8mb4", encoding)){
-                return new String(getValue(), "utf8");
-            }else{
-                return new String(getValue(), encoding);
-            }
+            return new String(getValue(), encoding);
         } catch (UnsupportedEncodingException e) {
             throw new RuntimeException("Unsupported encoding: " +  encoding);
         }

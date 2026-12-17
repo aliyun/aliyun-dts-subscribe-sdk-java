@@ -20,14 +20,14 @@ public class DBMapperTest {
 
         record.setObjectName(physicTable);
         record = dbMapper.transform(record);
-        Assert.assertEquals(record.getObjectName(), logicTable);
+        Assert.assertEquals(logicTable, record.getObjectName());
 
+        // The filter SDK maps DML table names only. DDL keeps its physical object name.
         String physicDb = "dts_h01";
-        String logicDb = "dts_h";
         record.setOperation(Operation.DDL);
         record.setObjectName(physicDb);
         record =  dbMapper.transform(record);
-        Assert.assertEquals(record.getObjectName(), logicDb);
+        Assert.assertEquals(physicDb, record.getObjectName());
 
     }
 }

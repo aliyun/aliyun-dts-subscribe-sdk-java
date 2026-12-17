@@ -2,11 +2,11 @@ package com.aliyun.dts.subscribe.clients.record.value;
 
 import com.aliyun.dts.subscribe.clients.common.BytesUtil;
 import com.aliyun.dts.subscribe.clients.common.JDKCharsetMapper;
-import com.aliyun.dts.subscribe.clients.common.function.SwallowException;
 import org.apache.commons.lang3.StringUtils;
 
 import java.io.UnsupportedEncodingException;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 
 public class StringValue implements Value<ByteBuffer> {
 
@@ -20,9 +20,7 @@ public class StringValue implements Value<ByteBuffer> {
     }
 
     public StringValue(String data) {
-        this(ByteBuffer.wrap(
-                SwallowException.callAndThrowRuntimeException(() -> data.getBytes(DEFAULT_CHARSET))),
-                DEFAULT_CHARSET);
+        this(ByteBuffer.wrap(data.getBytes(StandardCharsets.UTF_8)), DEFAULT_CHARSET);
     }
 
     public String getCharset() {
@@ -47,12 +45,13 @@ public class StringValue implements Value<ByteBuffer> {
             return BytesUtil.byteBufferToHexString(data);
         }
 
-        // try encode data by specified charset
+        if (JDKCharsetMapper.isMySqlUtf8Alias(charset)) {
+            return new String(data.array(), StandardCharsets.UTF_8);
+        }
+
+        // Retain JDK precedence for other names, e.g. latin1.
         try {
-            if (!StringUtils.isEmpty(charset)) {
-                return new String(data.array(), charset);
-            }
-            return new String(data.array());
+            return new String(data.array(), charset);
         } catch (UnsupportedEncodingException e1) {
             try {
                 return new String(data.array(), JDKCharsetMapper.getJDKECharset(charset));

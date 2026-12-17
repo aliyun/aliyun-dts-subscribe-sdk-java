@@ -1,23 +1,55 @@
+# DTS 订阅客户端 1.5.1-filter
 
-使用方式：
+本版本沿用 1.5.0-filter 的 `ConsumerContext.setDataFilter`、`RecordListener.consume(DefaultUserRecord)` 和 `record.commit(String)`。JDK 8 下使用 `mvn clean package` 构建，生成的普通 JAR、源码包及带依赖的 JAR 位于 `target/`。本地构建的版本需先安装到 Maven 本地仓库或团队仓库，才能用下方坐标引用。
 
-        1、对于普通用户建议直接依赖打包好的新版订阅sdk使用
+```xml
+<dependency>
+    <groupId>com.aliyun.dts</groupId>
+    <artifactId>dts-new-subscribe-sdk</artifactId>
+    <version>1.5.1-filter</version>
+</dependency>
+```
 
-        在程序的pom.xml文件中假如如下的依赖即可使用：
+底层依赖已从 `com.taobao.togo:clients:1.0.0.40-SNAPSHOT` 切换到 `com.alibaba.dts.client:togo-clients:1.0.0.45`。Togo 自带 Kafka 类。升级时移除旧 SDK 和旧 Togo，检查依赖树中是否还有独立的 `kafka-clients`。带依赖的 JAR 适合独立试跑，避免与普通 JAR 同时加载。
 
-        <dependency>
-            <groupId>com.aliyun.dts</groupId>
-            <artifactId>dts-new-subscribe-sdk</artifactId>
-            <version>{dts_new_sdk_version}</version>
-        </dependency>
+## 过滤和解码
 
-        最新的版本请在 https://s01.oss.sonatype.org/#nexus-search;quick~dts-new-subscribe-sdk 查看
+在启动消费前配置库表规则。SDK 通过 Togo 的 `setFetchRule` 将规则下发给支持过滤的服务端。租户和列参数保留原接口，实际下发的是库名、表名的包含与排除规则。列参数使用 `"*"`，不做列裁剪。
 
-        2、对于Kafka很了解的用户或者有对sdk内部的逻辑有改造需求的用户可以对该源码进行修改
+```java
+DataFilterImpl filter = DataFilterImpl.create()
+        .addFilterTuple("*", "shop", "orders_*", "*");
+filter.setBlackList("shop.orders_history");
+consumerContext.setDataFilter(filter);
+```
 
-配置说明：
+`DefaultDTSConsumer` 自动按需解码。普通记录的操作类型、时间戳及库表名只需消息头。查询列或索引会读取字段表，读取前镜像无需解析后镜像。Avro 按顺序编码，读取后镜像需要先经过前镜像。`getAvroRecord()` 会补全并缓存整个原生对象。DMS 库表映射路径仍先读取完整记录，使用相同的快速解码器。
 
-    使用的时候主要逻辑如下，在test目录下也有参考的demo:
+只需筛选库表时，先判断 `record.getOperationType()` 和 `record.getSchema().getTableName()`，避免提前打印整个对象或获取行镜像。未读取部分的格式错误会在首次访问时抛出。按消费顺序确认处理完成或明确跳过后才调用 `record.commit("")`，解码或业务处理失败时不要提交该条记录。
+
+`StringValue.toString()` 直接按 UTF-8 解码 MySQL 的 `utf8mb4`、`utf8mb3`，识别时忽略大小写。`getCharset()` 保留消息中的原始名称。`BytesUtil` 的字节转换和 `FieldValue` 的字符串转换也支持这两个别名。其他字符集仍按原顺序解析。
+
+## 本地验证
+
+`mvn test` 覆盖过滤规则、Avro 数据兼容性、按需读取、字符集转换和位点回调。构建后可在两个独立 JVM 中运行同一份 [SubscriptionDecodeBenchmark](src/test/java/com/aliyun/dts/subscribe/clients/recordgenerator/SubscriptionDecodeBenchmark.java)，对比只取头部、读取完整 Avro 和读取前后镜像三种场景。基准使用 128 条 32 列的模拟 MySQL UPDATE，每项预热 5 轮后取 7 轮中位耗时，默认每轮 1 万条。检查两版输入 CRC32 和各项 checksum 一致。它只测内存中的记录生成和访问，不覆盖网络、Togo 拉取及下游写入。
+
+字符串列默认标记为 `utf8mb4`。读取前后镜像时各调用一次字符串列的 `toString()`。如需对照 JDK 原生名称，在两条 `java` 命令的 `-cp` 前加 `-Ddts.benchmark.charset=UTF-8`。
+
+```sh
+main=com.aliyun.dts.subscribe.clients.recordgenerator.SubscriptionDecodeBenchmark
+fat=target/dts-new-subscribe-sdk-1.5.1-filter-jar-with-dependencies.jar
+old="$HOME/.m2/repository/com/aliyun/dts/dts-new-subscribe-sdk/1.5.0-filter/dts-new-subscribe-sdk-1.5.0-filter.jar"
+old_togo="$HOME/.m2/repository/com/taobao/togo/clients/1.0.0.40-SNAPSHOT/clients-1.0.0.40-SNAPSHOT.jar"
+# 旧版对照需预先具备两个旧 JAR，避免缺少文件时回退到新版。
+test -f "$old" && test -f "$old_togo" && java -Xms512m -Xmx512m -XX:+UseParallelGC -cp "target/test-classes:$old:$old_togo:$fat" "$main"
+java -Xms512m -Xmx512m -XX:+UseParallelGC -cp "target/test-classes:$fat" "$main"
+```
+
+公开发布的版本可在 [Maven Central](https://central.sonatype.com/artifact/com.aliyun.dts/dts-new-subscribe-sdk) 查看。
+
+## 配置说明
+
+    基本用法如下，示例代码位于 src/test 目录。
 
         ConsumerContext consumerContext = new ConsumerContext(brokerUrl, topic, sid, userName, password, initCheckpoint, subscribeMode);
         

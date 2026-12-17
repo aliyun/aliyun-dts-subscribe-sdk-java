@@ -31,6 +31,7 @@ public class DefaultRecordSchema implements RecordSchema {
     private String condition;
 
     private List<RecordField> partitionFields;
+    private volatile Runnable fieldLoader;
 
     public DefaultRecordSchema(String schemaId, String databaseName, String tableName, List<RecordField> recordFields) {
         if (null == recordFields) {
@@ -42,17 +43,40 @@ public class DefaultRecordSchema implements RecordSchema {
         this.tableName = tableName;
 
         this.recordFields = new ArrayList<>(recordFields.size());
-        this.recordFields.addAll(recordFields);
-
         this.nameIndex = new TreeMap<>();
-
-        this.recordFields.forEach(
-                recordField -> this.nameIndex.put(recordField.getFieldName(), recordField));
+        addFields(recordFields);
 
         this.primaryIndexInfo = null;
         this.uniqueIndexInfo = new ArrayList<>(2);
         this.foreignIndexInfo = new ArrayList<>(1);
         this.normalIndexInfo = new ArrayList<>(2);
+    }
+
+    void addFields(List<RecordField> fields) {
+        recordFields.addAll(fields);
+        fields.forEach(field -> nameIndex.put(field.getFieldName(), field));
+    }
+
+    void deferFields(Runnable loader) {
+        fieldLoader = loader;
+    }
+
+    private void ensureFields() {
+        if (fieldLoader == null) {
+            return;
+        }
+        synchronized (this) {
+            if (fieldLoader != null) {
+                try {
+                    fieldLoader.run();
+                    fieldLoader = null;
+                } catch (RuntimeException e) {
+                    // Do not append a partial set of fields a second time on retry.
+                    fieldLoader = () -> { throw e; };
+                    throw e;
+                }
+            }
+        }
     }
 
     @Override
@@ -66,21 +90,25 @@ public class DefaultRecordSchema implements RecordSchema {
 
     @Override
     public List<RecordField> getFields() {
+        ensureFields();
         return recordFields;
     }
 
     @Override
     public int getFieldCount() {
+        ensureFields();
         return recordFields.size();
     }
 
     @Override
     public RecordField getField(int index) {
+        ensureFields();
         return recordFields.get(index);
     }
 
     @Override
     public NullableOptional<RecordField> getField(String fieldName) {
+        ensureFields();
         RecordField recordField = nameIndex.getOrDefault(fieldName, null);
 
         if (null != recordField) {
@@ -112,6 +140,7 @@ public class DefaultRecordSchema implements RecordSchema {
 
     @Override
     public void ignoreField(RecordField field) {
+        ensureFields();
         String fieldName = field.getFieldName();
         LOGGER.info("The field {} is ignored.", fieldName);
         if (null != nameIndex.remove(fieldName)) {
@@ -141,6 +170,7 @@ public class DefaultRecordSchema implements RecordSchema {
 
     @Override
     public List<Integer> getRawDataTypes() {
+        ensureFields();
         return recordFields.stream()
                 .map(RecordField::getRawDataTypeNum)
                 .collect(Collectors.toList());
@@ -148,6 +178,7 @@ public class DefaultRecordSchema implements RecordSchema {
 
     @Override
     public List<String> getFieldNames() {
+        ensureFields();
         return recordFields.stream()
                 .map(RecordField::getFieldName)
                 .collect(Collectors.toList());
@@ -216,11 +247,13 @@ public class DefaultRecordSchema implements RecordSchema {
 
     @Override
     public RecordIndexInfo getPrimaryIndexInfo() {
+        ensureFields();
         return primaryIndexInfo;
     }
 
     @Override
     public List<RecordIndexInfo> getUniqueIndexInfo() {
+        ensureFields();
         return uniqueIndexInfo;
     }
 
@@ -277,6 +310,7 @@ public class DefaultRecordSchema implements RecordSchema {
 
     @Override
     public String toString() {
+        ensureFields();
         return "{"
                 + ", \nrecordFields= " + recordFields + ""
                 + ", \ndatabaseName='" + databaseName + '\''

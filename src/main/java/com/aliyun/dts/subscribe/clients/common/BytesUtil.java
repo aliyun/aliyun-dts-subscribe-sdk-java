@@ -9,6 +9,7 @@ import java.io.UnsupportedEncodingException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 
 public class BytesUtil {
 
@@ -127,6 +128,9 @@ public class BytesUtil {
         if (value == null) {
             return null;
         }
+        if (JDKCharsetMapper.isMySqlUtf8Alias(encoding)) {
+            return value.getBytes(StandardCharsets.UTF_8);
+        }
 
         String realEncoding = UTF8_ENCODING;
         if (isValidEncoding(encoding)) {
@@ -242,6 +246,9 @@ public class BytesUtil {
 
         if (bytes.length == 0) {
             return "";
+        }
+        if (JDKCharsetMapper.isMySqlUtf8Alias(encoding)) {
+            return new String(bytes, StandardCharsets.UTF_8);
         }
 
         String realEncoding = UTF8_ENCODING;

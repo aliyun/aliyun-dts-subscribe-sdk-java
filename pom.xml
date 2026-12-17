@@ -10,7 +10,7 @@
     <packaging>jar</packaging>
     <groupId>com.aliyun.dts</groupId>
     <artifactId>dts-new-subscribe-sdk</artifactId>
-    <version>1.5.0-filter</version>
+    <version>1.5.1-filter</version>
 
     <!-- licenses, licenses, scm tags are needed by public maven deploying-->
     <licenses>
@@ -58,9 +58,15 @@
             <version>1.8.2</version>
         </dependency>
         <dependency>
-            <groupId>com.taobao.togo</groupId>
-            <artifactId>clients</artifactId>
-            <version>1.0.0.40-SNAPSHOT</version>
+            <groupId>com.alibaba.dts.client</groupId>
+            <artifactId>togo-clients</artifactId>
+            <version>1.0.0.45</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.apache.logging.log4j</groupId>
+                    <artifactId>log4j-slf4j-impl</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
         <dependency>
             <groupId>com.alibaba</groupId>
@@ -174,6 +180,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.1</version>
                 <configuration>
                     <source>1.8</source>
                     <target>1.8</target>
