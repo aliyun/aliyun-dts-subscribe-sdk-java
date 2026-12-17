@@ -4,10 +4,8 @@ import com.aliyun.dts.subscribe.clients.ConsumerContext;
 import com.aliyun.dts.subscribe.clients.common.Checkpoint;
 import com.aliyun.dts.subscribe.clients.record.DefaultUserRecord;
 import com.aliyun.dts.subscribe.clients.common.WorkThread;
-import com.aliyun.dts.subscribe.clients.formats.avro.Record;
 import com.aliyun.dts.subscribe.clients.recordfetcher.OffsetCommitCallBack;
 import com.taobao.drc.togo.client.consumer.SchemafulConsumerRecord;
-import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.metrics.Metrics;
 import org.apache.kafka.common.metrics.Sensor;
@@ -78,7 +76,6 @@ public class UserRecordGenerator implements Runnable, Closeable {
     public void run() {
         while (!consumerContext.isExited()) {
             SchemafulConsumerRecord toProcess = null;
-            Record record = null;
             int fetchFailedCount = 0;
             try {
                 while (null == (toProcess = toProcessRecord.peek()) && !consumerContext.isExited()) {
@@ -92,16 +89,14 @@ public class UserRecordGenerator implements Runnable, Closeable {
                     return;
                 }
                 final SchemafulConsumerRecord consumerRecord = toProcess;
-                consumerRecord.timestamp();
-                record = fastDeserializer.deserialize(consumerRecord.data());
-                log.debug("UserRecordGenerator: meet [{}] record type", record.getOperation());
-
-                DefaultUserRecord defaultUserRecord = new DefaultUserRecord(new TopicPartition(consumerRecord.topic(), consumerRecord.partition()), consumerRecord.offset(),
-                        record,
-                        (tp, commitRecord, offset, metadata) -> {
+                byte[] data = consumerRecord.data();
+                int size = data.length;
+                DefaultUserRecord defaultUserRecord = new LazyUserRecord(
+                        new TopicPartition(consumerRecord.topic(), consumerRecord.partition()), consumerRecord.offset(),
+                        new DtsAvroDecoder(data), (tp, timestamp, offset, metadata) -> {
                             recordStoreOutCountSensor.record(1);
-                            recordStoreOutByteSensor.record(consumerRecord.data().length);
-                            commitCheckpoint = new Checkpoint(tp, commitRecord.getSourceTimestamp(), offset, metadata);
+                            recordStoreOutByteSensor.record(size);
+                            commitCheckpoint = new Checkpoint(tp, timestamp, offset, metadata);
                             commit();
                         });
 
@@ -109,13 +104,13 @@ public class UserRecordGenerator implements Runnable, Closeable {
 
                 while (!offerRecord(1000, TimeUnit.MILLISECONDS, defaultUserRecord) && !consumerContext.isExited()) {
                     if (++offerTryCount % 10 == 0) {
-                        log.info("UserRecordGenerator: offer user record has failed for a period (10s) [ " + record + "]");
+                        log.info("UserRecordGenerator: queue full for 10s at offset {}", consumerRecord.offset());
                     }
                 }
 
                 toProcessRecord.poll();
             } catch (Exception e) {
-                log.error("UserRecordGenerator: process record failed, raw consumer record [" + toProcess + "], parsed record [" + record + "], cause " + e.getMessage(), e);
+                log.error("UserRecordGenerator: process record failed, raw consumer record [" + toProcess + "]", e);
                 consumerContext.exit();
             }
         }

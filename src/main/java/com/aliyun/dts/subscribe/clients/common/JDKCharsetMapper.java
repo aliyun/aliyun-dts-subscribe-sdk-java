@@ -51,6 +51,11 @@ public interface JDKCharsetMapper {
         }
     };
 
+    // These MySQL names are not JDK charset names. Avoid probing a provider for every value.
+    static boolean isMySqlUtf8Alias(String charset) {
+        return "utf8mb4".equalsIgnoreCase(charset) || "utf8mb3".equalsIgnoreCase(charset);
+    }
+
     static String getJDKECharset(String dbCharset) {
         return MYSQL_JDK_ENCODINGS.getOrDefault(dbCharset, dbCharset);
     }

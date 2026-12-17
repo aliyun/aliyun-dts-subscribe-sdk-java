@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -303,6 +304,14 @@ public class DataFilterImplTest {
     }
 
     @Test
+    public void databaseAndTableRulesDoNotRequireAnOceanBaseTenant() {
+        DataFilter filter = DataFilterImpl.create().addFilterTuple("xx", "aa", "bb", "cc")
+                .addFilterTuple(null, "a1", "b1", "c1");
+        assertTrue(filter.validateFilter());
+        assertEquals("aa.bb|a1.b1|", filter.getConnectStoreFilterConditions());
+    }
+
+    @Test
     public void testErrorCase() {
         DataFilter implem = DataFilterImpl.create();
         try {
@@ -312,16 +321,6 @@ public class DataFilterImplTest {
             assertTrue(true);
             assertTrue(e instanceof CriticalException);
             assertTrue(e.getMessage().contains("Filter list is empty, use addFilterTuple add filter tuple"));
-            System.out.println(e.getMessage());
-        }
-        implem = DataFilterImpl.create().addFilterTuple("xx", "aa", "bb", "cc").addFilterTuple(null, "a1", "b1", "c1");
-        try {
-            boolean validateResult = implem.validateFilter();
-            assertTrue(false);
-        } catch (Exception e) {
-            assertTrue(true);
-            assertTrue(e instanceof CriticalException);
-            assertTrue(e.getMessage().contains("Target database is OB1.0, tenant is strictly required"));
             System.out.println(e.getMessage());
         }
         implem = DataFilterImpl.create().addFilterTuple("xx", "aa", "bb", "cc").addFilterTuple("xx", "a1", "b1");

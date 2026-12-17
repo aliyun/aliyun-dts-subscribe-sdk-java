@@ -136,9 +136,26 @@ public class AvroRecordParser {
     }
 
     public static RecordSchema getRecordSchema(Record avroRecord) {
-        // parse db/schema/tb name
-        Triple<String, String, String> names = getNames(avroRecord.getObjectName());
+        return getRecordSchema(avroRecord, null);
+    }
 
+    /** Database and table names are available before the field list and indexes. */
+    public static RecordSchema getRecordSchema(Record avroRecord, Runnable readFields) {
+        Triple<String, String, String> names = getNames(avroRecord.getObjectName());
+        DefaultRecordSchema schema = new DefaultRecordSchema(names.toString(), names.getLeft(), names.getRight(), null);
+        schema.setDatabaseInfo(new DatabaseInfo(avroRecord.getSource().getSourceType().name(), avroRecord.getSource().getVersion()));
+        if (readFields == null) {
+            populateFields(avroRecord, schema);
+        } else {
+            schema.deferFields(() -> {
+                readFields.run();
+                populateFields(avroRecord, schema);
+            });
+        }
+        return schema;
+    }
+
+    private static void populateFields(Record avroRecord, DefaultRecordSchema recordSchema) {
         // parse pk/uk names
         Pair<Set<String>, List<Set<String>>> keyNamePair = getPrimaryAndUniqueKeyNames(avroRecord);
         Set<String> pkNames = keyNamePair.getLeft();
@@ -149,14 +166,8 @@ public class AvroRecordParser {
         // parse record fields
         Pair<List<RecordField>, RecordIndexInfo> recordFieldAndIndexInfo = getRecordFields(avroRecord, pkNames, allUkNames);
 
-        // compose record schema
-        String schemaId = names.toString();
-        List<RecordField> recordFields = recordFieldAndIndexInfo.getLeft();
+        recordSchema.addFields(recordFieldAndIndexInfo.getLeft());
         RecordIndexInfo pkOrUkIndexInfo = recordFieldAndIndexInfo.getRight();
-        DefaultRecordSchema recordSchema = new DefaultRecordSchema(schemaId, names.getLeft(), names.getRight(), recordFields);
-
-        //db type and version
-        recordSchema.setDatabaseInfo(new DatabaseInfo(avroRecord.getSource().getSourceType().name(), avroRecord.getSource().getVersion()));
 
         if (!pkOrUkIndexInfo.getIndexFields().isEmpty()) {
             recordSchema.setPrimaryIndexInfo(pkOrUkIndexInfo);
@@ -165,12 +176,14 @@ public class AvroRecordParser {
         for (Set<String> ukNameSet : keyNamePair.getRight()) {
             RecordIndexInfo recordIndexInfo = new RecordIndexInfo(RecordIndexInfo.IndexType.UniqueKey);
             for (String ukFieldName : ukNameSet) {
-                recordIndexInfo.addField(recordSchema.getField(ukFieldName).orElseThrow(() -> new RuntimeException(ukFieldName + " not found in record [" + avroRecord + "]")));
+                RecordField field = recordSchema.nameIndex.get(ukFieldName);
+                if (field == null) {
+                    throw new DTSBaseException(ukFieldName + " not found in record " + avroRecord.getId());
+                }
+                recordIndexInfo.addField(field);
             }
             recordSchema.addUniqueIndexInfo(recordIndexInfo);
         }
-
-        return recordSchema;
     }
 
     public static RowImage getRowImage(RecordSchema recordSchema, Record avroRecord, boolean isBefore) {
