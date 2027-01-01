@@ -3,7 +3,6 @@ package com.aliyun.dts.subscribe.clients.record.value;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Triple;
-import sun.util.calendar.ZoneInfoFile;
 
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
@@ -18,24 +17,12 @@ public class DateTime implements Value<String> {
     private static ThreadLocal<SimpleDateFormat> dateFormat = new ThreadLocal<>();
 
     static {
-        for (Map.Entry<String, String> kv : ZoneInfoFile.getAliasMap().entrySet()) {
-            StringBuilder sbl = new StringBuilder(16);
-            String tzID = kv.getKey();
-            TimeZone zone = TimeZone.getTimeZone(tzID);
-            int rawOffset = zone.getRawOffset();
-            sbl.append(rawOffset < 0 ? '-' : '+');
-            long minutes = TimeUnit.MILLISECONDS.toMinutes(rawOffset);
-            sbl.append(TimeUnit.MINUTES.toHours(minutes));
-            if (sbl.length() < 3) {
-                sbl.insert(sbl.length() - 1, '0');
-            }
-            sbl.append(":").append(minutes % 60);
-            if (sbl.length() < 6) {
-                sbl.insert(sbl.length(), '0');
-            }
-            final String timeOffset = sbl.toString();
-            timeZoneOffsets.put(kv.getKey().toLowerCase(), timeOffset);
-            timeZoneOffsets.put(kv.getValue().toLowerCase(), timeOffset);
+        for (String id : TimeZone.getAvailableIDs()) {
+            int rawOffset = TimeZone.getTimeZone(id).getRawOffset();
+            long minutes = TimeUnit.MILLISECONDS.toMinutes(Math.abs(rawOffset));
+            String timeOffset = String.format(Locale.ROOT, "%c%02d:%02d",
+                    rawOffset < 0 ? '-' : '+', minutes / 60, minutes % 60);
+            timeZoneOffsets.put(id.toLowerCase(Locale.ROOT), timeOffset);
         }
         commonEraNames.add("AD");
         commonEraNames.add("ad");
@@ -477,7 +464,7 @@ public class DateTime implements Value<String> {
                         tzSbl.append("GMT");
                         break;
                     } else {
-                        final String tmpOffset = timeZoneOffsets.getOrDefault(timeZone.toLowerCase(), null);
+                        final String tmpOffset = timeZoneOffsets.get(timeZone.toLowerCase(Locale.ROOT));
                         if (null == tmpOffset) {
                             break check_and_fix;
                         } else {
